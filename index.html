@@ -467,5 +467,57 @@ draw = function () {
   }
 };
 </script>
+<p id="civ"></p>
+
+<script>
+const ERAS = [
+  { need: 0,    name: "🌿 Дикість" },
+  { need: 150,  name: "🔥 Вогонь" },
+  { need: 500,  name: "🌾 Землеробство" },
+  { need: 1200, name: "🏠 Села" },
+  { need: 2500, name: "📜 Писемність" },
+  { need: 5000, name: "🔭 Наука" }
+];
+const era = () => ERAS.filter(e => (S.know || 0) >= e.need).length - 1;
+let civTicks = 0;
+
+const baseStep4 = step;
+step = function () {
+  baseStep4();
+  const level = era();
+  const bonus = level >= 4 ? 2 : 1;
+  S.know = (S.know || 0) +
+    S.list.length * 0.001 * (1 + (S.faith || 0) / 100) * bonus;
+
+  if (level >= 1) S.list.forEach(c => c.e += 0.01);
+  if (level >= 2 && ++civTicks % 20 === 0 && S.food.length < 200) {
+    const n = pick(S.nests);
+    S.food.push({ x: n.x + rand(-35, 35), y: n.y + rand(-35, 35) });
+  }
+  if (level >= 3) S.list.forEach(c => {
+    const n = S.nests[c.nest];
+    if (Math.hypot(n.x - c.x, n.y - c.y) < 35) c.e += 0.05;
+  });
+};
+
+const baseDraw4 = draw;
+draw = function () {
+  baseDraw4();
+  const level = era();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff";
+  ctx.font = "16px sans-serif";
+  S.nests.forEach(n => {
+    if (level >= 1) ctx.fillText("🔥", n.x + 22, n.y);
+    if (level >= 2) ctx.fillText("🌾", n.x - 22, n.y);
+    if (level >= 3) ctx.fillText("🏠", n.x, n.y - 22);
+  });
+  ctx.font = "10px sans-serif";
+
+  const next = ERAS[level + 1];
+  $("civ").textContent = `Епоха: ${ERAS[level].name} | знання: ${Math.floor(S.know || 0)}` +
+    (next ? ` / ${next.need}` : " | вершина досягнута");
+};
+</script>
 </body>
 </html>
