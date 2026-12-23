@@ -7,9 +7,10 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   body { margin:0; background:#0b1018; color:#eee; font-family:sans-serif; text-align:center; }
-  canvas { max-width:100%; max-height:70vh; background:#132030; touch-action:manipulation; }
-  button { padding:10px 14px; margin:4px; border:0; border-radius:8px; background:#2b5278; color:#fff; }
+  canvas { max-width:100%; max-height:65vh; background:#132030; touch-action:manipulation; }
+  button { padding:10px 12px; margin:3px; border:0; border-radius:8px; background:#2b5278; color:#fff; }
   p { margin:6px; }
+  pre { text-align:left; margin:8px; white-space:pre-wrap; }
 </style>
 </head>
 <body>
@@ -18,21 +19,28 @@
 <div>
   <button id="speedBtn">⏩ x1</button>
   <button id="foodBtn">🍎 Їжа</button>
+  <button id="treeBtn">🌳 Родовід</button>
   <button id="resetBtn">🔄 Новий світ</button>
 </div>
-<p id="info">Торкніться жителя</p>
+<p id="info">Торкніться жителя або гнізда</p>
+<pre id="tree" hidden></pre>
 
 <script>
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 
-const W = 400, H = 500, KEY = "world-v1";
+const W = 400, H = 500, KEY = "world-v2";
+const NAMES = ["Ада","Богдан","Віра","Гнат","Дана","Єва","Захар","Ігор","Кіра","Лев",
+  "Мира","Назар","Ольга","Петро","Рада","Сава","Тая","Устим","Ярема","Яна"];
 const $ = id => document.getElementById(id);
 const ctx = $("world").getContext("2d");
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pick = list => list[Math.floor(Math.random() * list.length)];
 const spot = () => ({ x: rand(0, W), y: rand(0, H) });
-let speed = 1, selected = null, S;
+const makeNests = () => [[70,80],[330,80],[70,250],[330,250],[70,420],[330,420]]
+  .map(([x, y]) => ({ x, y, food: 0 }));
+let speed = 1, selectedId = 0, selectedNest = null, S;
 
 function creature(parent) {
   const mut = (v, step, a, b) => clamp(v + rand(-step, step), a, b);
@@ -50,20 +58,56 @@ function creature(parent) {
   };
 }
 
+function register(c, parent) {
+  c.id = ++S.lastId;
+  c.name = pick(NAMES);
+  c.bag = 0;
+  c.nest = parent && parent.nest !== undefined ? parent.nest : Math.floor(rand(0, 6));
+  S.tree[c.id] = { n: c.name, p: parent && parent.id ? parent.id : 0 };
+}
+
+function add(parent, randomPlace) {
+  const c = creature(parent);
+  register(c, parent);
+  if (randomPlace) Object.assign(c, spot());
+  S.list.push(c);
+}
+
 function fresh() {
-  return {
-    list: Array.from({ length: 40 }, () => creature()),
-    food: Array.from({ length: 100 }, spot),
-    best: [], born: 0
-  };
+  S = { list: [], food: Array.from({ length: 100 }, spot), best: [],
+        born: 0, lastId: 0, tree: {}, nests: makeNests() };
+  for (let i = 0; i < 40; i++) add(null);
+}
+
+function prune() {
+  const keep = {};
+  const ids = S.list.map(c => c.id).concat(selectedId);
+  ids.forEach(id => {
+    for (let n = 0; n < 8 && S.tree[id]; n++) {
+      keep[id] = S.tree[id];
+      id = S.tree[id].p;
+    }
+  });
+  S.tree = keep;
 }
 
 function save() {
+  prune();
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
 }
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (saved) { S = saved; return; }
+    const old = JSON.parse(localStorage.getItem("world-v1"));
+    if (old) {
+      S = { ...old, lastId: 0, tree: {}, nests: makeNests() };
+      S.list.forEach(c => register(c, null));
+      return;
+    }
+  } catch (e) {}
+  fresh();
 }
 
 function think(c, input) {
@@ -91,37 +135,65 @@ function step() {
       seen = [Math.sin(angle), Math.cos(angle), 1 - best / c.sight];
     }
 
-    const [turn, go] = think(c, [...seen, c.e / 150, 1]);
+    let [turn, go] = think(c, [...seen, c.e / 150, 1]);
+    const nest = S.nests[c.nest];
+    if (c.bag >= 30 || (c.e < 35 && nest.food >= 20)) {
+      const d = Math.atan2(nest.y - c.y, nest.x - c.x) - c.a;
+      turn = clamp(Math.atan2(Math.sin(d), Math.cos(d)) / 0.3, -1, 1);
+      go = 1;
+    }
     const v = (go + 1) / 2 * c.speed;
     c.a += turn * 0.3;
     c.x = (c.x + Math.cos(c.a) * v + W) % W;
     c.y = (c.y + Math.sin(c.a) * v + H) % H;
     c.e -= 0.03 + 0.015 * v * c.speed + 0.005 * c.size + 0.0002 * c.sight;
 
-    if (target >= 0 && best < c.size + 3) {
+    if (target >= 0 && Math.hypot(S.food[target].x - c.x, S.food[target].y - c.y) < c.size + 3) {
       S.food.splice(target, 1);
-      c.e += 30;
+      if (c.e > 80 && c.bag < 30) { c.bag += 15; c.e += 15; }
+      else c.e += 30;
+    }
+
+    if (Math.hypot(nest.x - c.x, nest.y - c.y) < 15) {
+      nest.food = Math.min(300, nest.food + c.bag);
+      c.bag = 0;
+      if (c.e < 60 && nest.food >= 20) { nest.food -= 20; c.e += 20; }
     }
 
     if (c.e <= 0) {
       S.list.splice(i, 1);
-      if (c === selected) selected = null;
     } else if (c.e > 140 && S.list.length < 80) {
       c.e /= 2;
       c.kids++;
       S.born++;
-      S.list.push(creature(c));
+      add(c);
       S.best.push({ ...c });
       if (S.best.length > 30) S.best.shift();
     }
   }
 
-  while (S.list.length < 20) {
-    const p = S.best[Math.floor(Math.random() * S.best.length)];
-    const child = creature(p);
-    Object.assign(child, spot());
-    S.list.push(child);
-  }
+  while (S.list.length < 20) add(S.best.length ? pick(S.best) : null, true);
+}
+
+function treeText() {
+  if (!S.tree[selectedId]) return "Спочатку торкніться жителя.";
+  const alive = new Set(S.list.map(c => c.id));
+  const label = id => `${alive.has(+id) ? "🟢" : "✝️"} ${S.tree[id].n} №${id}`;
+  const up = [];
+  for (let p = S.tree[selectedId].p; S.tree[p] && up.length < 5; p = S.tree[p].p) up.unshift(p);
+  const lines = up.map((id, n) => "  ".repeat(n) + label(id));
+  lines.push("  ".repeat(up.length) + "👉 " + label(selectedId));
+  const down = (id, depth) => {
+    if (depth > 3) return;
+    Object.keys(S.tree).filter(k => S.tree[k].p == id).forEach(k => {
+      if (lines.length < 30) {
+        lines.push("  ".repeat(up.length + depth) + label(k));
+        down(k, depth + 1);
+      }
+    });
+  };
+  down(selectedId, 1);
+  return lines.join("\n");
 }
 
 function dot(x, y, r, color) {
@@ -133,37 +205,57 @@ function dot(x, y, r, color) {
 
 function draw() {
   ctx.clearRect(0, 0, W, H);
+  const selected = S.list.find(c => c.id === selectedId);
+  S.nests.forEach((n, i) => {
+    const mine = selected && selected.nest === i;
+    dot(n.x, n.y, 15, mine ? "#c90" : "#654321");
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.fillText(Math.round(n.food), n.x, n.y + 4);
+  });
   S.food.forEach(f => dot(f.x, f.y, 2, "#6f6"));
   S.list.forEach(c => {
     if (c === selected) dot(c.x, c.y, c.size + 4, "#ff0");
+    else if (selected && S.tree[c.id] && S.tree[c.id].p === selectedId)
+      dot(c.x, c.y, c.size + 3, "#fff");
     dot(c.x, c.y, c.size, `hsl(${240 - (c.speed - 0.5) * 68}, 80%, 60%)`);
   });
   $("stats").textContent = `Жителів: ${S.list.length} | Народжень: ${S.born}`;
   if (selected) {
     $("info").textContent =
-      `Покоління ${selected.gen} | дітей ${selected.kids} | ` +
+      `${selected.name} №${selected.id} | покоління ${selected.gen} | дітей ${selected.kids} | ` +
       `швидкість ${selected.speed.toFixed(1)} | зір ${selected.sight.toFixed(0)} | ` +
-      `розмір ${selected.size.toFixed(1)} | енергія ${selected.e.toFixed(0)}`;
+      `розмір ${selected.size.toFixed(1)} | енергія ${selected.e.toFixed(0)} | несе ${selected.bag}`;
+  } else if (selectedNest !== null) {
+    const n = S.nests[selectedNest];
+    const count = S.list.filter(c => c.nest === selectedNest).length;
+    $("info").textContent = `Гніздо ${selectedNest + 1}: жителів ${count}, запас ${Math.round(n.food)}`;
   } else {
-    $("info").textContent = "Торкніться жителя";
+    $("info").textContent = S.tree[selectedId]
+      ? `${S.tree[selectedId].n} більше немає серед живих` : "Торкніться жителя або гнізда";
   }
+  if (!$("tree").hidden) $("tree").textContent = treeText();
 }
 
 $("world").onclick = event => {
   const box = $("world").getBoundingClientRect();
   const x = (event.clientX - box.left) * W / box.width;
   const y = (event.clientY - box.top) * H / box.height;
-  selected = S.list.find(c => Math.hypot(c.x - x, c.y - y) < c.size + 10) || null;
+  const c = S.list.find(c => Math.hypot(c.x - x, c.y - y) < c.size + 10);
+  const n = S.nests.findIndex(n => Math.hypot(n.x - x, n.y - y) < 20);
+  selectedId = c ? c.id : 0;
+  selectedNest = !c && n >= 0 ? n : null;
 };
 $("speedBtn").onclick = () => {
   speed = speed === 1 ? 4 : speed === 4 ? 16 : 1;
   $("speedBtn").textContent = "⏩ x" + speed;
 };
 $("foodBtn").onclick = () => S.food.push(...Array.from({ length: 50 }, spot));
+$("treeBtn").onclick = () => $("tree").hidden = !$("tree").hidden;
 let resetAsked = 0;
 $("resetBtn").onclick = () => {
   if (Date.now() - resetAsked < 3000) {
-    S = fresh(); selected = null; save(); resetAsked = 0;
+    selectedId = 0; selectedNest = null; fresh(); save(); resetAsked = 0;
     $("resetBtn").textContent = "🔄 Новий світ";
   } else {
     resetAsked = Date.now();
@@ -172,7 +264,7 @@ $("resetBtn").onclick = () => {
   }
 };
 
-S = load() || fresh();
+load();
 setInterval(() => { for (let i = 0; i < speed; i++) step(); draw(); }, 33);
 setInterval(save, 5000);
 </script>
