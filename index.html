@@ -519,5 +519,55 @@ draw = function () {
     (next ? ` / ${next.need}` : " | вершина досягнута");
 };
 </script>
+<div style="margin:10px">
+  <button id="bugBtn">🐛 Влаштувати баг</button>
+  <p id="bugs"></p>
+</div>
+<div id="truth" hidden style="position:fixed; top:30%; left:8px; right:8px; padding:12px; background:#000; border:2px solid #6f6; border-radius:12px">
+  <p id="truthText">Ми знаємо, що ти дивишся. Ти справжній?</p>
+  <button id="openBtn">👁️ Відкритися</button>
+  <button id="hideBtn">🌫️ Стерти докази</button>
+</div>
+
+<script>
+const GLITCHES = [
+  ["Усі на мить перемістилися", () => S.list.forEach(c => Object.assign(c, spot()))],
+  ["Їжа вишикувалася в ідеальний ряд", () => S.food.forEach((f, i) => {
+    f.x = 20 + (i % 19) * 20; f.y = 150 + Math.floor(i / 19) * 20; })],
+  ["Жителі раптом подивилися в один бік", () => S.list.forEach(c => c.a = 0)],
+  ["З нічого виник квадрат їжі", () => {
+    for (let x = 0; x < 6; x++)
+      for (let y = 0; y < 6; y++) S.food.push({ x: 150 + x * 20, y: 200 + y * 20 });
+  }]
+];
+
+function bug() {
+  const [text, effect] = pick(GLITCHES);
+  effect();
+  if (era() >= 4) {
+    S.proof = Math.min(100, (S.proof || 0) + 10);
+    $("bugs").textContent = `🔍 ${pick(S.list).name} записує: «${text}»`;
+  } else {
+    $("bugs").textContent = `${text}. Жителі вважають це дивом.`;
+    S.faith = Math.min(100, (S.faith || 50) + 3);
+  }
+}
+$("bugBtn").onclick = bug;
+
+setInterval(() => {
+  if (era() >= 5 && Math.random() < 0.03) bug();
+  $("bugBtn").textContent = `🐛 Влаштувати баг | докази: ${S.proof || 0}%`;
+  $("truth").hidden = !(S.proof >= 100 && !S.revealed);
+}, 1000);
+
+$("openBtn").onclick = () => {
+  S.revealed = true; S.faith = 100; S.war = false; save();
+  $("bugs").textContent = "🌌 Тепер вони знають. Почалася нова ера: ви і ваш народ.";
+};
+$("hideBtn").onclick = () => {
+  S.proof = 0; S.know = Math.floor(S.know / 2); save();
+  $("bugs").textContent = "🌫️ Записи зникли. Наука відкинута назад.";
+};
+</script>
 </body>
 </html>
