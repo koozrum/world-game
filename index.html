@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Живий світ</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body { margin:0; background:#0b1018; color:#eee; font-family:sans-serif; text-align:center; }
+  canvas { max-width:100%; max-height:70vh; background:#132030; touch-action:manipulation; }
+  button { padding:10px 14px; margin:4px; border:0; border-radius:8px; background:#2b5278; color:#fff; }
+  p { margin:6px; }
+</style>
+</head>
+<body>
+<p id="stats"></p>
+<canvas id="world" width="400" height="500"></canvas>
+<div>
+  <button id="speedBtn">⏩ x1</button>
+  <button id="foodBtn">🍎 Їжа</button>
+  <button id="resetBtn">🔄 Новий світ</button>
+</div>
+<p id="info">Торкніться жителя</p>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+const W = 400, H = 500, KEY = "world-v1";
+const $ = id => document.getElementById(id);
+const ctx = $("world").getContext("2d");
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const spot = () => ({ x: rand(0, W), y: rand(0, H) });
+let speed = 1, selected = null, S;
+
+function creature(parent) {
+  const mut = (v, step, a, b) => clamp(v + rand(-step, step), a, b);
+  return {
+    x: parent ? parent.x : rand(0, W),
+    y: parent ? parent.y : rand(0, H),
+    a: rand(0, 6.28), e: 80, kids: 0,
+    gen: parent ? parent.gen + 1 : 1,
+    speed: parent ? mut(parent.speed, 0.2, 0.5, 4) : rand(1, 2.5),
+    sight: parent ? mut(parent.sight, 10, 30, 180) : rand(60, 120),
+    size: parent ? mut(parent.size, 0.5, 3, 10) : rand(4, 7),
+    brain: parent
+      ? parent.brain.map(w => Math.random() < 0.15 ? w + rand(-0.6, 0.6) : w)
+      : Array.from({ length: 28 }, () => rand(-2, 2))
+  };
+}
+
+function fresh() {
+  return {
+    list: Array.from({ length: 40 }, () => creature()),
+    food: Array.from({ length: 100 }, spot),
+    best: [], born: 0
+  };
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+}
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; }
+}
+
+function think(c, input) {
+  const hidden = [0, 1, 2, 3].map(j =>
+    Math.tanh(input.reduce((s, v, k) => s + v * c.brain[j * 5 + k], 0)));
+  return [0, 1].map(j =>
+    Math.tanh(hidden.reduce((s, v, k) => s + v * c.brain[20 + j * 4 + k], 0)));
+}
+
+function step() {
+  if (S.food.length < 120 && Math.random() < 0.5) S.food.push(spot());
+
+  for (let i = S.list.length - 1; i >= 0; i--) {
+    const c = S.list[i];
+    let target = -1, best = c.sight;
+    S.food.forEach((f, n) => {
+      const d = Math.hypot(f.x - c.x, f.y - c.y);
+      if (d < best) { best = d; target = n; }
+    });
+
+    let seen = [0, 0, 0];
+    if (target >= 0) {
+      const f = S.food[target];
+      const angle = Math.atan2(f.y - c.y, f.x - c.x) - c.a;
+      seen = [Math.sin(angle), Math.cos(angle), 1 - best / c.sight];
+    }
+
+    const [turn, go] = think(c, [...seen, c.e / 150, 1]);
+    const v = (go + 1) / 2 * c.speed;
+    c.a += turn * 0.3;
+    c.x = (c.x + Math.cos(c.a) * v + W) % W;
+    c.y = (c.y + Math.sin(c.a) * v + H) % H;
+    c.e -= 0.03 + 0.015 * v * c.speed + 0.005 * c.size + 0.0002 * c.sight;
+
+    if (target >= 0 && best < c.size + 3) {
+      S.food.splice(target, 1);
+      c.e += 30;
+    }
+
+    if (c.e <= 0) {
+      S.list.splice(i, 1);
+      if (c === selected) selected = null;
+    } else if (c.e > 140 && S.list.length < 80) {
+      c.e /= 2;
+      c.kids++;
+      S.born++;
+      S.list.push(creature(c));
+      S.best.push({ ...c });
+      if (S.best.length > 30) S.best.shift();
+    }
+  }
+
+  while (S.list.length < 20) {
+    const p = S.best[Math.floor(Math.random() * S.best.length)];
+    const child = creature(p);
+    Object.assign(child, spot());
+    S.list.push(child);
+  }
+}
+
+function dot(x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, 6.29);
+  ctx.fill();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  S.food.forEach(f => dot(f.x, f.y, 2, "#6f6"));
+  S.list.forEach(c => {
+    if (c === selected) dot(c.x, c.y, c.size + 4, "#ff0");
+    dot(c.x, c.y, c.size, `hsl(${240 - (c.speed - 0.5) * 68}, 80%, 60%)`);
+  });
+  $("stats").textContent = `Жителів: ${S.list.length} | Народжень: ${S.born}`;
+  if (selected) {
+    $("info").textContent =
+      `Покоління ${selected.gen} | дітей ${selected.kids} | ` +
+      `швидкість ${selected.speed.toFixed(1)} | зір ${selected.sight.toFixed(0)} | ` +
+      `розмір ${selected.size.toFixed(1)} | енергія ${selected.e.toFixed(0)}`;
+  } else {
+    $("info").textContent = "Торкніться жителя";
+  }
+}
+
+$("world").onclick = event => {
+  const box = $("world").getBoundingClientRect();
+  const x = (event.clientX - box.left) * W / box.width;
+  const y = (event.clientY - box.top) * H / box.height;
+  selected = S.list.find(c => Math.hypot(c.x - x, c.y - y) < c.size + 10) || null;
+};
+$("speedBtn").onclick = () => {
+  speed = speed === 1 ? 4 : speed === 4 ? 16 : 1;
+  $("speedBtn").textContent = "⏩ x" + speed;
+};
+$("foodBtn").onclick = () => S.food.push(...Array.from({ length: 50 }, spot));
+let resetAsked = 0;
+$("resetBtn").onclick = () => {
+  if (Date.now() - resetAsked < 3000) {
+    S = fresh(); selected = null; save(); resetAsked = 0;
+    $("resetBtn").textContent = "🔄 Новий світ";
+  } else {
+    resetAsked = Date.now();
+    $("resetBtn").textContent = "Натисніть ще раз";
+    setTimeout(() => $("resetBtn").textContent = "🔄 Новий світ", 3000);
+  }
+};
+
+S = load() || fresh();
+setInterval(() => { for (let i = 0; i < speed; i++) step(); draw(); }, 33);
+setInterval(save, 5000);
+</script>
+</body>
+</html>
