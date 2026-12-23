@@ -269,5 +269,73 @@ load();
 setInterval(() => { for (let i = 0; i < speed; i++) step(); draw(); }, 33);
 setInterval(save, 5000);
 </script>
+<div style="margin:10px">
+  <button id="labBtn">🔬 Лабораторія</button>
+  <div id="lab" hidden>
+    <p><input id="labName" maxlength="12" placeholder="Назва виду"
+       style="user-select:text; -webkit-user-select:text"></p>
+    <p>Швидкість <input type="range" id="pSpeed" min="0" max="10" value="4"></p>
+    <p>Зір <input type="range" id="pSight" min="0" max="10" value="3"></p>
+    <p>Розмір <input type="range" id="pSize" min="0" max="10" value="3"></p>
+    <p id="points"></p>
+    <button id="createBtn">🧬 Створити 5 істот</button>
+  </div>
+  <p id="species"></p>
+</div>
+
+<script>
+const baseCreature = creature;
+creature = function (parent) {
+  const c = baseCreature(parent);
+  if (parent && parent.species) c.species = parent.species;
+  return c;
+};
+
+const baseDraw = draw;
+draw = function () {
+  baseDraw();
+  if (!S.lab) { $("species").textContent = ""; return; }
+  const mine = S.list.filter(c => c.species === S.lab);
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 2;
+  mine.forEach(c => {
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.size + 2, 0, 6.29);
+    ctx.stroke();
+  });
+  $("species").textContent = mine.length
+    ? `Вид «${S.lab}»: ${mine.length} з ${S.list.length}`
+    : `Вид «${S.lab}» вимер`;
+};
+
+const points = () => +$("pSpeed").value + +$("pSight").value + +$("pSize").value;
+function showPoints() {
+  $("points").textContent = `Очки: ${points()} з 10`;
+  $("createBtn").disabled = points() > 10;
+  $("createBtn").style.opacity = points() > 10 ? 0.4 : 1;
+}
+["pSpeed", "pSight", "pSize"].forEach(id => $(id).oninput = showPoints);
+showPoints();
+
+$("labBtn").onclick = () => $("lab").hidden = !$("lab").hidden;
+
+$("createBtn").onclick = () => {
+  const name = $("labName").value.trim() || "Мій вид";
+  const champion = S.list.reduce((a, b) => b.kids > a.kids ? b : a, S.list[0]);
+  for (let i = 0; i < 5; i++) {
+    add(null);
+    const c = S.list[S.list.length - 1];
+    c.species = c.name = S.tree[c.id].n = name;
+    c.speed = 0.8 + $("pSpeed").value * 0.25;
+    c.sight = 40 + $("pSight").value * 14;
+    c.size = 3 + $("pSize").value * 0.7;
+    c.brain = [...champion.brain];
+    c.e = 100;
+  }
+  S.lab = name;
+  $("lab").hidden = true;
+  save();
+};
+</script>
 </body>
 </html>
