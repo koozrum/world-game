@@ -397,5 +397,75 @@ draw = function () {
 
 $("warBtn").onclick = () => { S.war = !S.war; save(); };
 </script>
+<p id="faith"></p>
+<div id="prayer" hidden style="position:fixed; top:8px; left:8px; right:8px; padding:8px; background:#4a3470; border-radius:12px">
+  <p id="prayerText"></p>
+  <button id="helpBtn">✨ Допомогти (20 сили)</button>
+  <button id="ignoreBtn">🤐 Промовчати</button>
+</div>
+
+<script>
+let prayer = null, nextPrayer = Date.now() + 10000;
+
+function god() {
+  if (S.faith === undefined) { S.faith = 50; S.power = 60; }
+  return S;
+}
+
+function answer(help) {
+  if (!prayer) return;
+  const g = god();
+  if (help) {
+    if (g.power < 20) { $("prayerText").textContent = "Бракує сили. Зачекайте."; return; }
+    g.power -= 20;
+    g.faith = Math.min(100, g.faith + 12);
+    if (prayer === "food") S.food.push(...Array.from({ length: 60 }, spot));
+    if (prayer === "health") S.list.forEach(c => c.e = Math.min(139, c.e + 30));
+    if (prayer === "peace") S.war = false;
+  } else {
+    g.faith = Math.max(0, g.faith - 8);
+  }
+  prayer = null;
+  nextPrayer = Date.now() + 25000;
+  $("prayer").hidden = true;
+  save();
+}
+
+$("helpBtn").onclick = () => answer(true);
+$("ignoreBtn").onclick = () => answer(false);
+
+let expires = 0;
+setInterval(() => {
+  const g = god();
+  g.power = Math.min(100, g.power + g.faith / 50);
+
+  if (prayer && Date.now() > expires) answer(false);
+  if (!prayer && Date.now() > nextPrayer && S.list.length) {
+    prayer = S.war ? "peace" : S.food.length < 60 ? "food" : "health";
+    const who = pick(S.list).name;
+    const words = {
+      peace: "Зупини війну, ми гинемо!",
+      food: "У нас голод, пошли їжу!",
+      health: "Ми виснажені, дай нам сил!"
+    };
+    $("prayerText").textContent = `🙏 ${who}: «${words[prayer]}»`;
+    $("prayer").hidden = false;
+    expires = Date.now() + 30000;
+  }
+  $("faith").textContent =
+    `Віра: ${Math.round(g.faith)}% | ваша сила: ${Math.round(g.power)}`;
+}, 1000);
+
+const baseDraw3 = draw;
+draw = function () {
+  baseDraw3();
+  if (god().faith >= 80) {
+    ctx.font = "40px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("🛕", W / 2, H / 2);
+    ctx.font = "10px sans-serif";
+  }
+};
+</script>
 </body>
 </html>
